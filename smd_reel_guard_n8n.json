@@ -1,0 +1,1077 @@
+{
+  "name": "smd_reel_guard_ep66",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Route",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// Разбор входящего события и проверка прав. Те же функции, что в validate_logic.mjs.\nfunction isUser(fromId, allowedId) {\n  return Number(allowedId) !== 0 && String(fromId) === String(allowedId);\n}\n\nfunction parseCommand(text) {\n  const t = String(text || '').trim();\n  const help = { kind: 'help' };\n  if (/^\\/start\\b/.test(t)) return { kind: 'start' };\n  let m = /^\\/reload\\s+([A-Za-z0-9-]{2,16})$/.exec(t);\n  if (m) return { kind: 'reload', feeder: m[1].toUpperCase() };\n  m = /^\\/key\\s+([A-Za-z0-9-]{2,24})\\s+([A-Za-z]{1,3}\\d{1,4})$/.exec(t);\n  if (m) return { kind: 'key', lot: m[1].toUpperCase(), ref: m[2].toUpperCase() };\n  m = /^\\/status\\s+([A-Za-z0-9-]{2,24})$/.exec(t);\n  if (m) return { kind: 'status', lot: m[1].toUpperCase() };\n  m = /^\\/(admit|rework)\\s+(\\d{1,12})$/.exec(t);\n  if (m) return { kind: 'decide', action: m[1], id: Number(m[2]) };\n  return help;\n}\n\nfunction parseCaption(caption) {\n  const m = /^(катушка|reel|ключ|key)\\s+(\\d{1,12})$/.exec(String(caption || '').trim().toLowerCase());\n  if (!m) return null;\n  return { kind: m[1] === 'катушка' || m[1] === 'reel' ? 'reelPhoto' : 'keyPhoto', id: Number(m[2]) };\n}\n\nfunction parseCallback(data) {\n  const m = /^(admit|rework):(\\d{1,12})$/.exec(String(data || ''));\n  return m ? { kind: 'decide', action: m[1], id: Number(m[2]) } : null;\n}\n\nconst u = $input.first().json;\nconst operator = $env.OPERATOR_CHAT_ID;\nconst tech = $env.TECH_CHAT_ID;\nconst out = (o) => [{ json: { id: 0, feeder: '', lot: '', ref: '', action: '', fileId: '', ...o } }];\nconst help = (chatId, text) => out({ kind: 'help', chatId, text });\nconst denied = 'Это решение принимает только технолог.';\nconst usage = 'Команды: /reload ПИТАТЕЛЬ, /key ПАРТИЯ ПОЗИЦИЯ, /status ПАРТИЯ. Фото с подписью «катушка N» или «ключ N». Технолог: /admit N, /rework N.';\n\nif (u.callback_query) {\n  const cq = u.callback_query;\n  const chatId = (cq.message && cq.message.chat && cq.message.chat.id) || cq.from.id;\n  if (!isUser(cq.from.id, tech)) return help(chatId, denied);\n  const c = parseCallback(cq.data);\n  return c ? out({ ...c, chatId, fromId: cq.from.id }) : help(chatId, 'Кнопка не распознана.');\n}\nconst msg = u.message;\nif (!msg) return [];\nconst chatId = msg.chat.id;\nconst fromId = msg.from.id;\nif (parseCommand(msg.text).kind === 'start') return help(chatId, 'Номер чата: ' + chatId + '. Номер пользователя: ' + fromId + '. Впишите в OPERATOR_CHAT_ID или TECH_CHAT_ID.');\nconst isTech = isUser(fromId, tech);\nif (!isTech && !isUser(fromId, operator) && !isUser(chatId, operator)) return help(chatId, 'Нет доступа.');\nif (msg.photo && msg.photo.length) {\n  const cap = parseCaption(msg.caption);\n  if (!cap) return help(chatId, 'Подпишите фото: «катушка N» или «ключ N», где N это номер проверки.');\n  return out({ ...cap, chatId, fromId, fileId: msg.photo[msg.photo.length - 1].file_id });\n}\nconst c = parseCommand(msg.text);\nif (c.kind === 'help') return help(chatId, usage);\nif (c.kind === 'decide' && !isTech) return help(chatId, denied);\nreturn out({ ...c, chatId, fromId });"
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        480,
+        400
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "sw-reload",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "reload",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reload"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "sw-reelPhoto",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "reelPhoto",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reelPhoto"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "sw-key",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "key",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "key"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "sw-keyPhoto",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "keyPhoto",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "keyPhoto"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "sw-decide",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "decide",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "decide"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "sw-status",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "status",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "status"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "sw-help",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "help",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "help"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Open Reload",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        760,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT open_reload($1::text, $2::bigint) AS r;",
+        "options": {
+          "queryReplacement": "={{ [ $json.feeder, $json.fromId ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Get Reel Photo",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.fileId }}",
+        "download": true
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Reel Base64",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        180
+      ],
+      "parameters": {
+        "operation": "binaryToPropery",
+        "destinationKey": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Ollama Read Label",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1240,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/generate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $env.OLLAMA_MODEL || 'qwen2.5vl:7b', stream: false, format: 'json', options: { temperature: 0 }, prompt: \"Read the manufacturer part number printed on the component reel label in the photo. Return only JSON {\\\"part\\\": \\\"part number or empty\\\", \\\"readable\\\": true or false}. Set readable to false if the part number is blurred, cut off, covered, or you are not sure about any character. Never guess or complete characters.\", images: [$json.data] }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Parse Label",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        180
+      ],
+      "parameters": {
+        "jsCode": "// Ответ модели про этикетку. Ожидаемый номер модели не передавался.\nfunction normPart(text) {\n  return String(text ?? '').toUpperCase().replace(/\\s+/g, '');\n}\n\nfunction partFromModel(response) {\n  let o;\n  try { o = JSON.parse(response || '{}'); } catch (e) { return ''; }\n  if (o?.readable !== true) return '';\n  const p = normPart(o.part);\n  return /^[A-Z0-9][A-Z0-9\\-\\/.#+,]{3,48}$/.test(p) ? p : '';\n}\nconst r = $('Route').item.json;\nreturn [{ json: { id: r.id, part: partFromModel($json.response), fileId: r.fileId, fromId: r.fromId } }];"
+      }
+    },
+    {
+      "id": "n9",
+      "name": "Record Reel",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1720,
+        180
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT record_reel($1::bigint, $2::text, $3::text, $4::bigint) AS r;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id, $json.part, $json.fileId, $json.fromId ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n10",
+      "name": "Reel Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1960,
+        80
+      ],
+      "parameters": {
+        "jsCode": "// Текст оператору и, если сборка стоит, технологу.\nconst x = $json.r;\nconst chatId = $('Route').item.json.chatId;\nif (!x.ok) return [{ json: { chatId, text: x.reason, alarm: false, alarmText: '' } }];\nlet text; let alarm = false;\nif (x.status === 'OK') text = 'Питатель ' + x.feeder + ': номер ' + x.read + ' совпал с картой. Замок снят.';\nelse if (x.status === 'OK_ALT') text = 'Питатель ' + x.feeder + ': ' + x.read + ' есть в списке аналогов BOM. Замок снят, отмечено в журнале.';\nelse if (x.status === 'MISMATCH') { alarm = true; text = 'СТОП ПИТАТЕЛЬ ' + x.feeder + '. На фото ' + x.read + ', по карте ' + x.expected + '. Поставьте верную катушку и начните заново: /reload ' + x.feeder; }\nelse if (x.attempts === 0) text = 'Питатель ' + x.feeder + ' заперт. Пришлите фото этикетки новой катушки с подписью: катушка ' + x.check_id;\nelse { alarm = x.attempts >= 3; text = 'Этикетка не читается. Питатель ' + x.feeder + ' остаётся заперт. Снимите крупнее, без бликов: катушка ' + x.check_id; }\nreturn [{ json: { chatId, text, alarm, alarmText: 'Сборка стоит. ' + text } }];"
+      }
+    },
+    {
+      "id": "n11",
+      "name": "Reply Reel",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n12",
+      "name": "Reel Alarm",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        180
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Reel Alarm-c",
+              "leftValue": "={{ $json.alarm }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n13",
+      "name": "Warn Tech",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2440,
+        180
+      ],
+      "parameters": {
+        "chatId": "={{ $env.TECH_CHAT_ID }}",
+        "text": "={{ $json.alarmText }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n14",
+      "name": "Open Key",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        760,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT open_key($1::text, $2::text, $3::bigint) AS r;",
+        "options": {
+          "queryReplacement": "={{ [ $json.lot, $json.ref, $json.fromId ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n15",
+      "name": "Get Key Photo",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        760,
+        560
+      ],
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.fileId }}",
+        "download": true
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n16",
+      "name": "Key Base64",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        560
+      ],
+      "parameters": {
+        "operation": "binaryToPropery",
+        "destinationKey": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "n17",
+      "name": "Ollama Read Pin",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1240,
+        560
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/generate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $env.OLLAMA_MODEL || 'qwen2.5vl:7b', stream: false, format: 'json', options: { temperature: 0 }, prompt: \"The photo shows one integrated circuit on a circuit board. Find the pin 1 mark (dot, notch or chamfer) on the chip body and say in which corner of the chip it is, as seen in the photo. Return only JSON {\\\"pin1\\\": \\\"top-left\\\" or \\\"top-right\\\" or \\\"bottom-left\\\" or \\\"bottom-right\\\" or \\\"\\\", \\\"readable\\\": true or false}. Set readable to false if the mark is not clearly visible or you are not sure. Never guess.\", images: [$json.data] }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      }
+    },
+    {
+      "id": "n18",
+      "name": "Parse Pin",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        560
+      ],
+      "parameters": {
+        "jsCode": "// Ответ модели про метку первой ножки. Ожидаемый угол модели не передавался.\nfunction pinFromModel(response) {\n  let o;\n  try { o = JSON.parse(response || '{}'); } catch (e) { return ''; }\n  if (o?.readable !== true) return '';\n  const map = { 'top-left': 'TL', 'top-right': 'TR', 'bottom-left': 'BL', 'bottom-right': 'BR' };\n  return Object.hasOwn(map, String(o.pin1)) ? map[o.pin1] : '';\n}\nconst r = $('Route').item.json;\nreturn [{ json: { id: r.id, pin: pinFromModel($json.response), fileId: r.fileId, fromId: r.fromId } }];"
+      }
+    },
+    {
+      "id": "n19",
+      "name": "Record Key",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1720,
+        560
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT record_key($1::bigint, $2::text, $3::text, $4::bigint) AS r;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id, $json.pin, $json.fileId, $json.fromId ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n20",
+      "name": "Decide Key",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        760,
+        720
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT decide_key($1::bigint, $2::text, $3::bigint) AS r;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id, $json.action, $json.fromId ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n21",
+      "name": "Key Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1960,
+        520
+      ],
+      "parameters": {
+        "jsCode": "// Текст по проверке ключа. Остановка уходит технологу с двумя кнопками.\nconst x = $json.r;\nconst chatId = $('Route').item.json.chatId;\nif (!x.ok) return [{ json: { chatId, text: x.reason, hold: false, alarmText: '', id: 0 } }];\nconst where = x.lot + ', ' + x.ref;\nlet text; let hold = false;\nif (x.status === 'NEED_PHOTO') text = (x.reworked ? 'Проверка ' + x.reworked + ': исправить и переснять. ' : '') + 'Пришлите макрофото метки первой ножки (' + where + ') в оговорённой ориентации платы, подпись: ключ ' + x.check_id;\nelse if (x.status === 'OK') text = 'Метка на месте: ' + where + '. Проверьте ворота: /status ' + x.lot;\nelse if (x.status === 'TECH_OK') text = 'Технолог проверил лично и допустил: ' + where + '. Записано в журнал.';\nelse { hold = true; text = 'СТОП ПЕЧЬ: ' + where + '. ' + (x.read ? 'Метка не там, где в карте монтажа.' : 'Модель не уверена.') + ' Партия стоит до решения технолога (проверка ' + x.check_id + ').'; }\nreturn [{ json: { chatId, text, hold, alarmText: text, id: x.check_id } }];"
+      }
+    },
+    {
+      "id": "n22",
+      "name": "Reply Key",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        440
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n23",
+      "name": "Oven Hold",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        620
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Oven Hold-c",
+              "leftValue": "={{ $json.hold }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n24",
+      "name": "Ask Tech",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2440,
+        620
+      ],
+      "parameters": {
+        "chatId": "={{ $env.TECH_CHAT_ID }}",
+        "text": "={{ $json.alarmText }}",
+        "additionalFields": {
+          "appendAttribution": false
+        },
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Проверил лично: допустить",
+                    "additionalFields": {
+                      "callback_data": "={{ 'admit:' + $json.id }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Исправить и переснять",
+                    "additionalFields": {
+                      "callback_data": "={{ 'rework:' + $json.id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n25",
+      "name": "Oven Gate",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        760,
+        880
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT oven_gate($1::text) AS r;",
+        "options": {
+          "queryReplacement": "={{ [ $json.lot ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n26",
+      "name": "Gate Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        880
+      ],
+      "parameters": {
+        "jsCode": "// Ответ по воротам печи.\nconst x = $json.r;\nconst chatId = $('Route').item.json.chatId;\nif (!x.ok) return [{ json: { chatId, text: x.reason } }];\nconst text = x.allowed\n  ? 'Партия ' + x.lot + ': все проверки в журнале пройдены, в печь можно по вашему регламенту.'\n  : 'СТОП ПЕЧЬ. Партия ' + x.lot + ':\\n- ' + x.reasons.join('\\n- ') + '\\nБот печь не выключает: не загружайте партию.';\nreturn [{ json: { chatId, text } }];"
+      }
+    },
+    {
+      "id": "n27",
+      "name": "Reply Gate",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1240,
+        880
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "id": "n28",
+      "name": "Help Reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        760,
+        1040
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Open Reload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Reel Photo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Open Key",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Key Photo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decide Key",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Oven Gate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Help Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open Reload": {
+      "main": [
+        [
+          {
+            "node": "Reel Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Reel Photo": {
+      "main": [
+        [
+          {
+            "node": "Reel Base64",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reel Base64": {
+      "main": [
+        [
+          {
+            "node": "Ollama Read Label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Read Label": {
+      "main": [
+        [
+          {
+            "node": "Parse Label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Label": {
+      "main": [
+        [
+          {
+            "node": "Record Reel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Reel": {
+      "main": [
+        [
+          {
+            "node": "Reel Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reel Text": {
+      "main": [
+        [
+          {
+            "node": "Reply Reel",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Reel Alarm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reel Alarm": {
+      "main": [
+        [
+          {
+            "node": "Warn Tech",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open Key": {
+      "main": [
+        [
+          {
+            "node": "Key Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide Key": {
+      "main": [
+        [
+          {
+            "node": "Key Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Key Photo": {
+      "main": [
+        [
+          {
+            "node": "Key Base64",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Key Base64": {
+      "main": [
+        [
+          {
+            "node": "Ollama Read Pin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Read Pin": {
+      "main": [
+        [
+          {
+            "node": "Parse Pin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Pin": {
+      "main": [
+        [
+          {
+            "node": "Record Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Key": {
+      "main": [
+        [
+          {
+            "node": "Key Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Key Text": {
+      "main": [
+        [
+          {
+            "node": "Reply Key",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Oven Hold",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Oven Hold": {
+      "main": [
+        [
+          {
+            "node": "Ask Tech",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Oven Gate": {
+      "main": [
+        [
+          {
+            "node": "Gate Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gate Text": {
+      "main": [
+        [
+          {
+            "node": "Reply Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
